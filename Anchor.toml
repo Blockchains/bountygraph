@@ -5,10 +5,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-bountygraph = "Ghm5zPnHy5yJwQ6P22NYgNVrqPokDqAV3otdut3DSbSS"
+bountygraph = "A2dh81ir5UP9jc4N42uf8bf7yEszCsc6LdtPd8C6S9tb"
 
 [programs.devnet]
-bountygraph = "Ghm5zPnHy5yJwQ6P22NYgNVrqPokDqAV3otdut3DSbSS"
+bountygraph = "A2dh81ir5UP9jc4N42uf8bf7yEszCsc6LdtPd8C6S9tb"
 
 [registry]
 url = "https://api.apr.dev"

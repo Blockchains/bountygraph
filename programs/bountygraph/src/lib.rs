@@ -6,7 +6,7 @@ pub mod state;
 use crate::error::BountyGraphError;
 use crate::state::*;
 
-declare_id!("Ghm5zPnHy5yJwQ6P22NYgNVrqPokDqAV3otdut3DSbSS");
+declare_id!("A2dh81ir5UP9jc4N42uf8bf7yEszCsc6LdtPd8C6S9tb");
 
 #[program]
 pub mod bountygraph {
@@ -157,8 +157,11 @@ pub mod bountygraph {
 
         // ESCROW SAFETY: Prevent double-funding same task
         // Empty balance ensures first funder establishes escrow custody
+        // Sol.College lab fix: init_if_needed pre-funds the escrow with its rent-exempt minimum,
+        // so an unfunded escrow holds exactly that amount (upstream compared against 0 and always failed).
         let escrow_balance = ctx.accounts.escrow.to_account_info().lamports();
-        require!(escrow_balance == 0, BountyGraphError::EscrowAlreadyFunded);
+        let rent_min = Rent::get()?.minimum_balance(8 + Escrow::INIT_SPACE);
+        require!(escrow_balance <= rent_min, BountyGraphError::EscrowAlreadyFunded);
 
         let funder = ctx.accounts.funder.key();
         let escrow_key = ctx.accounts.escrow.key();
@@ -406,44 +409,15 @@ pub mod bountygraph {
             .checked_sub(creator_amount)
             .ok_or(BountyGraphError::ArithmeticOverflow)?;
 
-        let task_key = task.key();
-        let seeds: &[&[u8]] = &[
-            Escrow::SEED_PREFIX,
-            task_key.as_ref(),
-            &[ctx.accounts.escrow.bump],
-        ];
-        let signer_seeds: &[&[&[u8]]] = &[seeds];
-
+        // Sol.College lab fix: the escrow PDA carries data, so a System Program transfer out of it
+        // fails ("invalid program argument"). Move lamports directly, as claim_reward already does.
         if creator_amount > 0 {
-            anchor_lang::solana_program::program::invoke_signed(
-                &anchor_lang::solana_program::system_instruction::transfer(
-                    &ctx.accounts.escrow.key(),
-                    &ctx.accounts.creator.key(),
-                    creator_amount,
-                ),
-                &[
-                    ctx.accounts.escrow.to_account_info(),
-                    ctx.accounts.creator.to_account_info(),
-                    ctx.accounts.system_program.to_account_info(),
-                ],
-                signer_seeds,
-            )?;
+            **ctx.accounts.escrow.to_account_info().try_borrow_mut_lamports()? -= creator_amount;
+            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += creator_amount;
         }
-
         if worker_amount > 0 {
-            anchor_lang::solana_program::program::invoke_signed(
-                &anchor_lang::solana_program::system_instruction::transfer(
-                    &ctx.accounts.escrow.key(),
-                    &ctx.accounts.worker.key(),
-                    worker_amount,
-                ),
-                &[
-                    ctx.accounts.escrow.to_account_info(),
-                    ctx.accounts.worker.to_account_info(),
-                    ctx.accounts.system_program.to_account_info(),
-                ],
-                signer_seeds,
-            )?;
+            **ctx.accounts.escrow.to_account_info().try_borrow_mut_lamports()? -= worker_amount;
+            **ctx.accounts.worker.to_account_info().try_borrow_mut_lamports()? += worker_amount;
         }
 
         let resolved_at_slot = Clock::get()?.slot;
