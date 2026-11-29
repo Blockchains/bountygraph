@@ -155,13 +155,13 @@ pub mod bountygraph {
             );
         }
 
-        // ESCROW SAFETY: Prevent double-funding same task
-        // Empty balance ensures first funder establishes escrow custody
-        // Sol.College lab fix: init_if_needed pre-funds the escrow with its rent-exempt minimum,
-        // so an unfunded escrow holds exactly that amount (upstream compared against 0 and always failed).
-        let escrow_balance = ctx.accounts.escrow.to_account_info().lamports();
-        let rent_min = Rent::get()?.minimum_balance(8 + Escrow::INIT_SPACE);
-        require!(escrow_balance <= rent_min, BountyGraphError::EscrowAlreadyFunded);
+        // ESCROW SAFETY: Prevent double-funding same task. `init_if_needed` has
+        // already paid the escrow's rent, so its balance is never zero here;
+        // `escrow.task` is only set once the escrow has been funded.
+        require!(
+            existing_task == Pubkey::default(),
+            BountyGraphError::EscrowAlreadyFunded
+        );
 
         let funder = ctx.accounts.funder.key();
         let escrow_key = ctx.accounts.escrow.key();
@@ -409,16 +409,14 @@ pub mod bountygraph {
             .checked_sub(creator_amount)
             .ok_or(BountyGraphError::ArithmeticOverflow)?;
 
-        // Sol.College lab fix: the escrow PDA carries data, so a System Program transfer out of it
-        // fails ("invalid program argument"). Move lamports directly, as claim_reward already does.
-        if creator_amount > 0 {
-            **ctx.accounts.escrow.to_account_info().try_borrow_mut_lamports()? -= creator_amount;
-            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += creator_amount;
-        }
-        if worker_amount > 0 {
-            **ctx.accounts.escrow.to_account_info().try_borrow_mut_lamports()? -= worker_amount;
-            **ctx.accounts.worker.to_account_info().try_borrow_mut_lamports()? += worker_amount;
-        }
+        // The escrow is program-owned and holds data, so the System Program
+        // cannot debit it; move lamports directly, as claim_reward does.
+        let escrow_info = ctx.accounts.escrow.to_account_info();
+        let creator_info = ctx.accounts.creator.to_account_info();
+        let worker_info = ctx.accounts.worker.to_account_info();
+        **escrow_info.try_borrow_mut_lamports()? -= escrow_lamports;
+        **creator_info.try_borrow_mut_lamports()? += creator_amount;
+        **worker_info.try_borrow_mut_lamports()? += worker_amount;
 
         let resolved_at_slot = Clock::get()?.slot;
 
